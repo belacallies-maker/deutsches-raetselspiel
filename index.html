@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Einfaches Rätselspiel (Deutsch)</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#7dd3fc;--muted:#9aa4b2}
+    *{box-sizing:border-box;font-family:Inter,Segoe UI,Roboto,Arial,sans-serif}
+    body{margin:0;background:linear-gradient(180deg,#071020 0%,#081221 60%);color:#e6eef6;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01));border-radius:14px;padding:20px;max-width:760px;width:100%;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+    h1{margin:0 0 6px;font-size:20px}
+    p.lead{margin:0 0 18px;color:var(--muted)}
+    .meta{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+    .score{background:rgba(125,211,252,0.08);color:var(--accent);padding:6px 10px;border-radius:999px;font-weight:600}
+    .qbox{background:rgba(255,255,255,0.02);padding:16px;border-radius:10px;margin-bottom:12px}
+    .question{font-size:18px;margin:0 0 10px}
+    .choices{display:grid;gap:8px}
+    button.choice{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:10px 12px;border-radius:8px;text-align:left;color:inherit;cursor:pointer}
+    button.choice:focus{outline:3px solid rgba(125,211,252,0.12)}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .btn{background:var(--accent);color:#041025;padding:8px 12px;border-radius:8px;border:none;cursor:pointer;font-weight:600}
+    .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+    .btn.danger{background:#ef4444;color:white;}
+    .hint{color:#ffd166;font-weight:700}
+    .result{margin-top:12px;padding:10px;border-radius:8px}
+    .correct{background:rgba(34,197,94,0.12);color:#86efac}
+    .wrong{background:rgba(239,68,68,0.08);color:#ffb4b4}
+    footer{margin-top:12px;color:var(--muted);font-size:13px}
+    #leaderboard{margin-top:20px;}
+    #leaderboard ol{padding-left:20px}
+    @media (max-width:560px){.question{font-size:16px}.card{padding:14px}}
+  </style>
+</head>
+<body>
+  <main class="card" role="application" aria-labelledby="title">
+    <header>
+      <h1 id="title">Einfaches Rätselspiel</h1>
+      <p class="lead">Deutsch, nicht zu schwer — 6 kurze Rätsel. Tipp: nutze den Hinweis, wenn du feststeckst.</p>
+      <div class="meta">
+        <div class="score" id="score">Punkte: 0</div>
+        <div style="color:var(--muted);">Frage <span id="current">0</span>/<span id="total">0</span></div>
+      </div>
+    </header>
+
+    <div id="nameInputSection">
+      <label for="playerName">Bitte gib deinen Namen ein:</label><br>
+      <input type="text" id="playerName" placeholder="Dein Name" style="padding:6px;border-radius:6px;border:none;margin-top:6px;margin-bottom:10px;width:100%;">
+      <button class="btn" id="saveNameBtn">Name bestätigen</button>
+    </div>
+
+    <section class="qbox" id="gameSection" style="display:none;" aria-live="polite">
+      <h2 class="question" id="question">Klicke "Start" um zu beginnen.</h2>
+      <div class="choices" id="choices"></div>
+      <div id="resultArea"></div>
+    </section>
+
+    <div class="controls" id="controlButtons" style="display:none;">
+      <button class="btn" id="startBtn">Start</button>
+      <button class="btn ghost" id="hintBtn">Tipp</button>
+      <button class="btn ghost" id="skipBtn">Überspringen</button>
+      <button class="btn ghost" id="restartBtn">Neu starten</button>
+    </div>
+
+    <div id="leaderboard" style="display:none;">
+      <h3>🏆 Top 10 Leaderboard</h3>
+      <ol id="leaderboardList"></ol>
+      <button class="btn danger" id="resetLeaderboardBtn">Leaderboard zurücksetzen</button>
+    </div>
+
+    <footer>
+      <div id="hintText" class="hint" aria-live="polite"></div>
+    </footer>
+  </main>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function(){
+      const riddles = [
+        {q: 'Ich habe viele Zähne, aber beiße nicht. Was bin ich?', choices:['Kamm','Zahnarzt','Säge','Gabel'], a:'kamm', hint:'Benutzt man morgens am Haar.'},
+        {q: 'Je mehr du wegnimmst, desto größer wird es. Was ist das?', choices:['Grube','Loch','Schatten','Rätsel'], a:'loch', hint:'Man springt hinein.'},
+        {q: 'Welches Wort wird kürzer, wenn du zwei Buchstaben hinzufügst?', choices:['Kurz','Lange','Kürzer','Mehr'], a:'kurz', hint:'Das Wort beschreibt Länge.'},
+        {q: 'Was hat Städte, aber keine Häuser; Wälder, aber keine Bäume; und Wasser, aber keinen Fisch?', choices:['Landkarte','Welt','Traum','Spiel'], a:'landkarte', hint:'Man faltet es oft.'},
+        {q: 'Ich gehöre dir, aber andere benutzen mich öfter als du. Was bin ich?', choices:['Name','Handy','Auto','Hemd'], a:'name', hint:'Leute sprechen es, wenn sie dich ansprechen.'},
+        {q: 'Was bricht, ohne jemals herunterzufallen?', choices:['Versprechen','Stille','Welle','Eier'], a:'stille', hint:'Man kann sie hören.'}
+      ];
+
+      let order = [], index = 0, score = 0, playerName = '';
+      const total = riddles.length;
+      const questionEl = document.getElementById('question');
+      const choicesEl = document.getElementById('choices');
+      const scoreEl = document.getElementById('score');
+      const currentEl = document.getElementById('current');
+      const totalEl = document.getElementById('total');
+      const hintEl = document.getElementById('hintText');
+      const resultArea = document.getElementById('resultArea');
+      const leaderboardEl = document.getElementById('leaderboard');
+      const leaderboardList = document.getElementById('leaderboardList');
+
+      totalEl.textContent = total;
+
+      function shuffle(arr){ return arr.map(v=>[Math.random(),v]).sort((a,b)=>a[0]-b[0]).map(a=>a[1]); }
+      function updateScore(){ scoreEl.textContent = `Punkte: ${score}`; currentEl.textContent = index+1; }
+      function capitalize(s){ return s.charAt(0).toUpperCase()+s.slice(1); }
+
+      function startGame(){
+        order = shuffle([...Array(total).keys()]);
+        index = 0; score = 0;
+        updateScore(); hintEl.textContent=''; resultArea.innerHTML='';
+        showQuestion();
+      }
+
+      function showQuestion(){
+        if(index >= total){ showFinal(); return; }
+        const item = riddles[order[index]];
+        questionEl.textContent = item.q;
+        choicesEl.innerHTML = '';
+        shuffle(item.choices.slice()).forEach(c => {
+          const btn = document.createElement('button');
+          btn.className='choice'; btn.type='button'; btn.textContent=c;
+          btn.addEventListener('click', ()=>chooseAnswer(c));
+          choicesEl.appendChild(btn);
+        });
+        updateScore(); hintEl.textContent=''; resultArea.innerHTML='';
+      }
+
+      function chooseAnswer(choice){
+        const item = riddles[order[index]];
+        const normalized = choice.trim().toLowerCase();
+        const correct = item.a.toLowerCase();
+        const res = document.createElement('div'); res.className='result';
+        if(normalized===correct || normalized===correct+'e' || normalized===correct+'n'){
+          res.classList.add('correct'); res.textContent='Richtig! +10 Punkte.'; score+=10;
+        } else {
+          res.classList.add('wrong'); res.textContent=`Leider falsch. Richtige Antwort: "${capitalize(correct)}".`;
+        }
+        resultArea.innerHTML=''; resultArea.appendChild(res);
+        index++; updateScore();
+        setTimeout(showQuestion,800);
+      }
+
+      function showFinal(){
+        questionEl.textContent='Fertig!'; choicesEl.innerHTML='';
+        resultArea.innerHTML=`<div class='result correct'>Spiel beendet. ${playerName}, deine Punktzahl: ${score}/${total*10}.</div>`;
+        currentEl.textContent=total; hintEl.textContent='';
+        saveScore(playerName,score); renderLeaderboard();
+      }
+
+      function saveScore(name, points){
+        let data=JSON.parse(localStorage.getItem('riddleLeaderboard')||'[]');
+        const existing = data.findIndex(e=>e.name.toLowerCase()===name.toLowerCase());
+        if(existing>=0){ if(points>data[existing].points) data[existing].points=points; }
+        else data.push({name,points});
+        data.sort((a,b)=>b.points-a.points); data=data.slice(0,10);
+        localStorage.setItem('riddleLeaderboard',JSON.stringify(data));
+      }
+
+      function renderLeaderboard(){
+        let data=JSON.parse(localStorage.getItem('riddleLeaderboard')||'[]');
+        leaderboardList.innerHTML='';
+        data.forEach((e,i)=>{ const li=document.createElement('li'); li.textContent=`${i+1}. ${e.name} — ${e.points} Punkte`; leaderboardList.appendChild(li); });
+      }
+
+      document.getElementById('saveNameBtn').addEventListener('click',()=>{
+        const input=document.getElementById('playerName');
+        const name=input.value.trim();
+        if(!name){ alert('Bitte gib einen Namen ein.'); return; }
+        let data=JSON.parse(localStorage.getItem('riddleLeaderboard')||'[]');
+        if(data.some(e=>e.name.toLowerCase()===name.toLowerCase())){
+          alert(`Dieser Name ist bereits vergeben. Bitte wähle einen anderen Namen (z.B. ${name}2).`); return;
+        }
+        playerName=name;
+        document.getElementById('nameInputSection').style.display='none';
+        document.getElementById('gameSection').style.display='block';
+        document.getElementById('controlButtons').style.display='flex';
+        leaderboardEl.style.display='block';
+        renderLeaderboard();
+      });
+
+      document.getElementById('startBtn').addEventListener('click',startGame);
+      document.getElementById('restartBtn').addEventListener('click',startGame);
+      document.getElementById('skipBtn').addEventListener('click',()=>{ index++; if(index>=total) showFinal(); else showQuestion(); updateScore(); });
+      document.getElementById('hintBtn').addEventListener('click',()=>{ if(index<total) hintEl.textContent=riddles[order[index]].hint; });
+      document.getElementById('resetLeaderboardBtn').addEventListener('click',()=>{ if(confirm('Bist du sicher, dass du das Leaderboard löschen möchtest?')){ localStorage.removeItem('riddleLeaderboard'); renderLeaderboard(); } });
+    });
+  </script>
+</body>
+</html>
